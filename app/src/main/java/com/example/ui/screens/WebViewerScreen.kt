@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.http.SslError
+import android.view.View
+import android.view.ViewGroup
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -11,6 +13,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -69,6 +73,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -113,6 +118,7 @@ fun WebViewerScreen(
     val statusPalette = LocalStatusPalette.current
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var isWebViewLaidOut by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
     var pageProgress by remember { mutableIntStateOf(0) }
@@ -136,8 +142,8 @@ fun WebViewerScreen(
         }
     }
 
-    LaunchedEffect(shouldShowWebView, app.id, app.url) {
-        if (shouldShowWebView) {
+    LaunchedEffect(shouldShowWebView, isWebViewLaidOut, app.id, app.url) {
+        if (shouldShowWebView && isWebViewLaidOut) {
             val wv = webViewRef
             if (wv != null && loadedUrlForAppId != app.id) {
                 pageLoadError = null
@@ -341,11 +347,35 @@ fun WebViewerScreen(
             }
 
             // Main content area
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+            ) {
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds(),
                     factory = { ctx ->
                         WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
+                            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+                            setInitialScale(0)
+                            // Compose already applies WindowInsets.safeDrawing around the viewer.
+                            // Consume insets here so Chromium does not double-pad CSS safe areas.
+                            ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ ->
+                                WindowInsetsCompat.CONSUMED
+                            }
+                            addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                                if (v.width > 0 && v.height > 0 && !isWebViewLaidOut) {
+                                    isWebViewLaidOut = true
+                                }
+                            }
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.databaseEnabled = true
@@ -356,6 +386,8 @@ fun WebViewerScreen(
                             settings.displayZoomControls = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
+                            settings.textZoom = 100
+                            settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.NORMAL
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             if (userAgentMode == UserAgentMode.DESKTOP) {
                                 settings.userAgentString = DESKTOP_USER_AGENT
@@ -422,10 +454,6 @@ fun WebViewerScreen(
                             DESKTOP_USER_AGENT
                         } else {
                             null
-                        }
-                        if (shouldShowWebView && loadedUrlForAppId != app.id) {
-                            wv.loadUrl(app.url)
-                            loadedUrlForAppId = app.id
                         }
                     }
                 )
