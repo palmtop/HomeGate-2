@@ -1,0 +1,6 @@
+{
+  "name": "HomeGate",
+  "description": "Smart web app launcher with direct home network checks and foreground-only WireGuard tunnel support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
